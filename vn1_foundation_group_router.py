@@ -10,7 +10,7 @@ import vn1_weekly_intermittent as intermittent
 from vn1_foundation_model_pilot import MODEL_IDS,build_predictor,predict_in_batches
 from vn1_from_scratch import HORIZON,KEYS,read_sales
 
-POLICIES=("incumbent","high_lgb25","adaptive_control","raw25","anchored25","anchored50","foundation_router")
+POLICIES=("incumbent","high_lgb25","fixed25_control","adaptive_control","raw25","anchored25","anchored50","foundation_router")
 
 def foundation_candidates(y,control,infer,*,limit=128,batch=16):
     if limit<1 or batch<1: raise ValueError("Positive bounded pilot required")
@@ -65,9 +65,10 @@ def benchmark(data,infer,*,limit=128,batch=16):
         experts.update({"int_"+k:v for k,v in ip.items() if k!="incumbent"})
         regime=matrix._regimes(y[:,:o])
         base_weights=adaptive.fit_router(history,o)
-        # Reuse the same forward-only adaptive baseline, with the accepted high-volume
+        # Reuse the CV-selected fixed25 ensemble baseline, with the accepted high-volume
         # model kept as a separate mandatory comparator.
-        control=adaptive.apply_router(regime,experts,base_weights)
+        adaptive_control=adaptive.apply_router(regime,experts,base_weights)
+        control=adaptive.combine(regime,experts,"high_ensemble25","int_weekly_quantile25")
         tick=time.monotonic()
         candidates,chosen,counts=foundation_candidates(y[:,:o],control,infer,limit=limit,batch=batch)
         elapsed=time.monotonic()-tick
@@ -76,7 +77,7 @@ def benchmark(data,infer,*,limit=128,batch=16):
             fp.update({prefix+k:v for k,v in candidates.items()})
         # The router sees only earlier completed predictions from this model.
         routes=adaptive.fit_router(foundation_history,o)
-        pred={"incumbent":c,"high_lgb25":hp["lgb25"],"adaptive_control":control,
+        pred={"incumbent":c,"high_lgb25":hp["lgb25"],"fixed25_control":control,"adaptive_control":adaptive_control,
               **candidates,"foundation_router":adaptive.apply_router(regime,fp,routes)}
         truth=y[:,o:o+HORIZON]
         if truth.shape!=c.shape: raise ValueError("Incomplete evaluation")
@@ -96,13 +97,13 @@ def benchmark(data,infer,*,limit=128,batch=16):
             demand+=volume
             for k,e in errors.items():
                 total[k]+=e
-                wins[k]+=int(s[k]<min(s["incumbent"],s["high_lgb25"],s["adaptive_control"]))
+                wins[k]+=int(s[k]<min(s[k] for k in POLICIES[:4]))
         print("VN1_FOUNDATION_FOLD",o,s,flush=True)
     train={k:float((e[0]+abs(e[1]))/demand) for k,e in total.items()}
     hold=scores[str(base.HOLDOUT_ORIGIN)]
     # Select once from earlier folds, never from the later holdout.
     winner=min(POLICIES,key=train.__getitem__)
-    controls=POLICIES[:3]
+    controls=POLICIES[:4]
     accepted=winner not in controls and train[winner]<=min(train[k] for k in controls)-.001 and hold[winner]<=min(hold[k] for k in controls)-.001 and wins[winner]>=2
     return dict(training_scores=train,holdout_scores=hold,fold_scores=scores,diagnostics=details,
         training_winner=winner,accepted=bool(accepted),selected=winner if accepted else "retain_control",
