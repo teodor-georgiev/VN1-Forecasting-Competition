@@ -114,6 +114,7 @@ def apply(labels,pred,weights,blocks):
     return out
 
 class ClusterLane:
+    candidates=CANDIDATES
     def __init__(self):
         self.history=[];self.pending=None;self.diagnostics={}
     def predict(self,past,experts,origin):
