@@ -1,0 +1,35 @@
+name: VN1 Soft GMM Speed Pilot
+on:
+  pull_request:
+    paths:
+      - vn1_soft_gmm_fast.py
+      - test_vn1_soft_gmm_fast.py
+      - .github/workflows/vn1-soft-gmm-speed.yml
+permissions:
+  contents: read
+jobs:
+  parity-and-speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-vn1-specialists.txt
+      - run: python -m pip install -r requirements-vn1-specialists.txt
+      - run: python -m pytest -q test_vn1_soft_gmm_fast.py test_vn1_soft_gmm.py test_vn1_cluster_adaptive.py
+      - run: python -u vn1_soft_gmm_fast.py --pilot --output results/vn1-soft-gmm-speed.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vn1-soft-gmm-speed
+          path: results/vn1-soft-gmm-speed.json
+          if-no-files-found: error
+          retention-days: 14
