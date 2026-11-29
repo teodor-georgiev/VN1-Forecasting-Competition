@@ -10,8 +10,10 @@ import vn1_residual_regime_matrix as matrix
 from vn1_from_scratch import HORIZON, KEYS, read_sales
 
 POLICIES = ("incumbent", "old_intermittent25", "tsb50", "weekly_mean25",
-            "weekly_mean50", "weekly_quantile25", "weekly_quantile50", "weekly_free25")
-PARAMS = dict(n_estimators=100, learning_rate=.05, num_leaves=15,
+            "weekly_mean50", "weekly_quantile25", "weekly_quantile50", "weekly_free25",
+            "weekly_mean25_300", "weekly_mean50_300", "weekly_quantile25_300",
+            "weekly_quantile50_300")
+PARAMS = dict(n_estimators=300, learning_rate=.05, num_leaves=15,
               min_child_samples=80, reg_lambda=4., max_bin=127,
               n_jobs=2, random_state=2026, verbosity=-1)
 
@@ -87,16 +89,21 @@ def forecasts(y, ids, control):
     positive = target>0
     amount = lgb.LGBMRegressor(objective="gamma",**PARAMS).fit(X.loc[positive],target[positive])
     quantile = lgb.LGBMRegressor(objective="quantile",alpha=.7,**PARAMS).fit(X,target)
-    prob = occurrence.predict_proba(test)[:,1]
-    conditional = np.maximum(0,amount.predict(test))
-    mean = control.copy()
-    q = control.copy()
-    mean[mask] = (prob*conditional).reshape(-1,HORIZON)
-    q[mask] = np.maximum(0,quantile.predict(test)).reshape(-1,HORIZON)
-    for name,pred,w in (("weekly_mean25",mean,.25),("weekly_mean50",mean,.5),
-                        ("weekly_quantile25",q,.25),("weekly_quantile50",q,.5)):
-        result[name] = matrix._conserve((1-w)*control+w*pred,control,mask)
-    result["weekly_free25"] = .75*control+.25*mean
+    # LightGBM boosting prefixes are identical with fixed parameters and no early stopping.
+    # Fit once per model/fold, reuse both prefixes on exactly the same features.
+    for budget in (100, 300):
+        suffix = "" if budget == 100 else "_300"
+        prob = occurrence.predict_proba(test,num_iteration=budget)[:,1]
+        conditional = np.maximum(0,amount.predict(test,num_iteration=budget))
+        mean = control.copy()
+        q = control.copy()
+        mean[mask] = (prob*conditional).reshape(-1,HORIZON)
+        q[mask] = np.maximum(0,quantile.predict(test,num_iteration=budget)).reshape(-1,HORIZON)
+        for name,pred,w in (("weekly_mean25",mean,.25),("weekly_mean50",mean,.5),
+                            ("weekly_quantile25",q,.25),("weekly_quantile50",q,.5)):
+            result[name+suffix] = matrix._conserve((1-w)*control+w*pred,control,mask)
+        if budget == 100:
+            result["weekly_free25"] = .75*control+.25*mean
     for v in result.values():
         if not np.isfinite(v).all() or (v<0).any() or not np.array_equal(v[~mask],control[~mask]):
             # Blend of identical floats may differ by rounding; preserve exact non-eligible identity.
@@ -104,7 +111,10 @@ def forecasts(y, ids, control):
             if not np.isfinite(v).all() or (v<0).any():
                 raise ValueError("Invalid forecast")
     return result, {"eligible":int(mask.sum()),"origins":origins,"samples":len(target),
-                    "features":len(X.columns),"positive_samples":int(positive.sum())}
+                    "features":len(X.columns),"positive_samples":int(positive.sum()),
+                    "requested_iterations":[100,300],
+                    "actual_iterations":{k:int(m.booster_.current_iteration()) for k,m in
+                        (("occurrence",occurrence),("amount",amount),("quantile",quantile))}}
 
 def benchmark(phase0):
     start=time.monotonic()
