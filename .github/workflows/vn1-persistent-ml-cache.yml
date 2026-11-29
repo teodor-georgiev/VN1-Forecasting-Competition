@@ -1,0 +1,56 @@
+name: VN1 Persistent ML Forecast Cache
+on:
+  pull_request:
+    paths:
+      - vn1_ml_forecast_cache.py
+      - vn1_cached_ensemble_replay.py
+      - test_vn1_ml_forecast_cache.py
+      - .github/workflows/vn1-persistent-ml-cache.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build-and-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-vn1-specialists.txt
+      - run: python -m pip install -r requirements-vn1-specialists.txt
+      - run: python -m pytest -q test_vn1_ml_forecast_cache.py test_vn1_soft_gmm_fast.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: foundation-cache-chronos2-small
+          path: foundation-cache/chronos2-small
+          run-id: 46217786812
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: foundation-cache-timesfm2.5
+          path: foundation-cache/timesfm2.5
+          run-id: 46217786812
+          github-token: ${{ github.token }}
+      - run: python -u vn1_ml_forecast_cache.py --ml-cache ml-cache
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vn1-ml-forecast-cache
+          path: ml-cache/
+          if-no-files-found: error
+          retention-days: 30
+      - run: python -u vn1_cached_ensemble_replay.py --ml-cache ml-cache --cache-dir foundation-cache --fast --output results/vn1-warm-replay.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vn1-warm-replay
+          path: results/vn1-warm-replay.json
+          if-no-files-found: error
+          retention-days: 30
