@@ -153,7 +153,8 @@ def main():
     data=read_sales(Path("Phase 0 - Sales.csv"))
     if len(data)!=15053: raise ValueError("Full catalogue required")
     lane=ClusterLane()
-    result=joint.benchmark(data,a.cache_dir,cluster=lane)
+    from vn1_cluster_benchmark import benchmark
+    result=benchmark(data,a.cache_dir,cluster=lane)
     result["cluster_diagnostics"]=lane.diagnostics
     a.output.parent.mkdir(parents=True,exist_ok=True)
     a.output.write_text(json.dumps(result,indent=2)+"\n")
