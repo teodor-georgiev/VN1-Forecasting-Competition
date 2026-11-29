@@ -1,0 +1,45 @@
+name: VN1 Group Foundation Pilot
+on:
+  pull_request:
+    paths:
+      - vn1_foundation_group_router.py
+      - test_vn1_foundation_group_router.py
+      - vn1_foundation_model_pilot.py
+      - .github/workflows/vn1-group-foundation.yml
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - model: chronos2-small
+            package: chronos-forecasting==2.3.2
+          - model: timesfm2.5
+            package: timesfm[torch]==2.0.2
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-vn1-specialists.txt
+      - run: python -m pip install -r requirements-vn1-specialists.txt
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install "${{ matrix.package }}"
+      - run: python -m pytest -q test_vn1_foundation_group_router.py test_vn1_adaptive_specialist_ensemble.py
+      - run: python -u vn1_foundation_group_router.py --model "${{ matrix.model }}" --output "results/${{ matrix.model }}.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vn1-foundation-group-${{ matrix.model }}
+          path: results/${{ matrix.model }}.json
+          if-no-files-found: error
+          retention-days: 14
