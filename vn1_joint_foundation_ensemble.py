@@ -165,15 +165,13 @@ def fit(records,cutoff,blocks):
         if not changed: break
     return weights
 
-def benchmark(data,root,*,cluster=None):
-    controls=POLICIES if cluster is not None else CONTROLS
-    policies=POLICIES+tuple(cluster.candidates) if cluster is not None else POLICIES
+def benchmark(data,root):
     start=time.monotonic()
     base=adaptive.base;matrix=adaptive.matrix
     y=base._history_matrix(data);ids=data[KEYS].reset_index(drop=True)
     opts=dict(trees=160,activity_trees=100,client_cap=16)
     champ_cache={};hc={};ic={};old_history=[];ml_history=[];joint_history=[]
-    scores={};details={};total={k:np.zeros(2) for k in policies};wins=dict.fromkeys(policies,0)
+    scores={};details={};total={k:np.zeros(2) for k in POLICIES};wins=dict.fromkeys(POLICIES,0)
     demand=0.
     for o in (*base.TRAIN_EVAL_ORIGINS,base.HOLDOUT_ORIGIN):
         prior=base.completed_oof_origins(o)
@@ -212,8 +210,6 @@ def benchmark(data,root,*,cluster=None):
             ml_block=mlblock,ml_weekly=apply(regime,ml,mlw,WEEKLY) if weekly_ready else mlblock,
             joint_fixed25=fe["joint50_anchored25"],joint_block=jblock,
             joint_weekly=apply(regime,joint,jw,WEEKLY) if weekly_ready else jblock)
-        if cluster is not None:
-            pred.update(cluster.predict(past,joint,o))
         truth=y[:,o:o+HORIZON]
         if truth.shape!=c.shape: raise ValueError("Incomplete evaluation")
         volume=float(truth.sum())
@@ -230,15 +226,14 @@ def benchmark(data,root,*,cluster=None):
         if o!=base.HOLDOUT_ORIGIN:
             for hist,ex in ((old_history,experts),(ml_history,ml),(joint_history,joint)):
                 hist.append(dict(origin=o,regime=regime,pred=ex,truth=truth.copy()))
-            if cluster is not None: cluster.observe(o,truth)
             demand+=volume
             for k,e in errors.items():
-                total[k]+=e;wins[k]+=int(score[k]<min(score[x] for x in controls))
+                total[k]+=e;wins[k]+=int(score[k]<min(score[x] for x in CONTROLS))
         print("VN1_JOINT_FOLD",o,score,flush=True)
     train={k:float((e[0]+abs(e[1]))/demand) for k,e in total.items()}
     hold=scores[str(base.HOLDOUT_ORIGIN)]
-    winner=min(policies,key=train.__getitem__)
-    accepted=winner not in controls and train[winner]<=min(train[k] for k in controls)-MIN_GAIN and hold[winner]<=min(hold[k] for k in controls)-MIN_GAIN and wins[winner]>=2
+    winner=min(POLICIES,key=train.__getitem__)
+    accepted=winner not in CONTROLS and train[winner]<=min(train[k] for k in CONTROLS)-MIN_GAIN and hold[winner]<=min(hold[k] for k in CONTROLS)-MIN_GAIN and wins[winner]>=2
     return dict(training_scores=train,holdout_scores=hold,fold_scores=scores,diagnostics=details,
         training_winner=winner,accepted=bool(accepted),selected=winner if accepted else "retain_control",
         train_fold_wins=wins,series=len(y),horizon=HORIZON,limit_per_regime=LIMIT,
