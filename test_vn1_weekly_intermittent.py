@@ -39,3 +39,27 @@ def test_no_eligible_fallback():
     c=np.ones((80,13))
     results,_=v.forecasts(y,ids,c)
     for p in results.values(): np.testing.assert_array_equal(p,c)
+
+def test_cache_exact_prefix_parity():
+    y,ids=fixture()
+    cache={}
+    for cutoff in (78,91,104):
+        a,b,o=v.training_examples(y[:,:cutoff],ids)
+        x,t,origins=v.training_examples(y[:,:cutoff],ids,cache=cache)
+        pd.testing.assert_frame_equal(a,x)
+        np.testing.assert_array_equal(b,t)
+        assert origins==o
+        assert all(origin+13<=cutoff for origin in cache)
+    assert len(cache)==4
+
+def test_cached_bias_records_only_complete():
+    y=np.arange(2*170,dtype=float).reshape(2,170)
+    origins=v.matrix.base.completed_oof_origins(131)
+    forecasts={o:np.full((2,13),o,dtype=float) for o in (*origins,131)}
+    records=v.completed_bias_records(y,131,forecasts)
+    assert [r["origin"] for r in records]==origins
+    for r in records:
+        o=r["origin"]
+        assert o+13<=131
+        np.testing.assert_array_equal(r["truth"],y[:,o:o+13])
+        np.testing.assert_array_equal(r["champion"],forecasts[o])
