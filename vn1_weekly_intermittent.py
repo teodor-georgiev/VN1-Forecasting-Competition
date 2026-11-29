@@ -51,20 +51,28 @@ def features(y, ids, mask):
     f["annual2"] = (z[:,-104:-104+HORIZON].reshape(-1) if t>=104 else 0.)
     return f
 
-def training_examples(y, ids):
+def training_examples(y, ids, *, cache=None):
     xx, yy, used = [], [], []
     # Nonoverlapping targets; last origin must have all 13 labels observed.
     for o in range(52, y.shape[1]-HORIZON+1, HORIZON):
-        m = eligible(y[:,:o])
-        if m.any():
-            xx.append(features(y[:,:o],ids,m))
-            yy.append(y[m,o:o+HORIZON].reshape(-1))
+        if cache is not None and o in cache:
+            block = cache[o]
+        else:
+            m = eligible(y[:,:o])
+            block = (features(y[:,:o],ids,m), y[m,o:o+HORIZON].reshape(-1)) if m.any() else None
+            if cache is not None:
+                cache[o] = block
+        if block is not None:
+            xx.append(block[0])
+            yy.append(block[1])
             used.append(o)
     if not xx:
         return None, np.empty(0), used
     return pd.concat(xx,ignore_index=True), np.concatenate(yy), used
 
-def forecasts(y, ids, control):
+def forecasts(y, ids, control, *, feature_cache=None):
+    start = time.monotonic()
+    timing = {}
     mask = eligible(y)
     result = {"incumbent": control.copy()}
     old = matrix._experts(y)[2]
@@ -79,16 +87,24 @@ def forecasts(y, ids, control):
         size = np.where(hit,np.where(size>0,.9*size+.1*a,a),size)
     tsb = np.repeat((p*size)[:,None], HORIZON, axis=1)
     result["tsb50"] = matrix._conserve(.5*control+.5*tsb,control,mask)
-    X, target, origins = training_examples(y,ids)
+    X, target, origins = training_examples(y,ids,cache=feature_cache)
     if X is None or len(target)<100 or np.unique(target>0).size<2:
         for k in POLICIES[3:]:
             result[k]=control.copy()
         return result, {"eligible":int(mask.sum()),"origins":origins,"fallback":True}
     test = features(y,ids,mask)
+    timing["features"] = time.monotonic()-start
+    tick = time.monotonic()
     occurrence = lgb.LGBMClassifier(**PARAMS).fit(X,target>0)
+    timing["occurrence_fit"] = time.monotonic()-tick
+    tick = time.monotonic()
     positive = target>0
     amount = lgb.LGBMRegressor(objective="gamma",**PARAMS).fit(X.loc[positive],target[positive])
+    timing["amount_fit"] = time.monotonic()-tick
+    tick = time.monotonic()
     quantile = lgb.LGBMRegressor(objective="quantile",alpha=.7,**PARAMS).fit(X,target)
+    timing["quantile_fit"] = time.monotonic()-tick
+    tick = time.monotonic()
     # LightGBM boosting prefixes are identical with fixed parameters and no early stopping.
     # Fit once per model/fold, reuse both prefixes on exactly the same features.
     for budget in (100, 300):
@@ -113,25 +129,40 @@ def forecasts(y, ids, control):
     return result, {"eligible":int(mask.sum()),"origins":origins,"samples":len(target),
                     "features":len(X.columns),"positive_samples":int(positive.sum()),
                     "requested_iterations":[100,300],
+                    "timing_seconds":{**timing,"predict_and_blend":time.monotonic()-tick},
                     "actual_iterations":{k:int(m.booster_.current_iteration()) for k,m in
                         (("occurrence",occurrence),("amount",amount),("quantile",quantile))}}
+
+def completed_bias_records(y, cutoff, forecasts):
+    """Reuse only prior forecasts with fully observed labels; no residual-model features."""
+    return [{"origin":o,"champion":forecasts[o],"truth":y[:,o:o+HORIZON].copy()}
+            for o in matrix.base.completed_oof_origins(cutoff)]
 
 def benchmark(phase0):
     start=time.monotonic()
     base=matrix.base
     y=base._history_matrix(phase0)
     ids=phase0[KEYS].reset_index(drop=True)
-    cache, folds, details = {}, {}, {}
+    champion_cache, feature_cache, folds, details = {}, {}, {}, {}
+    champion_calls = 0
     pool={k:np.zeros(2) for k in POLICIES}
     wins=dict.fromkeys(POLICIES,0)
     volume=0.
     for o in (*base.TRAIN_EVAL_ORIGINS,base.HOLDOUT_ORIGIN):
         past=phase0.iloc[:,:len(KEYS)+o].copy()
         opts=dict(trees=160,activity_trees=100,client_cap=16)
-        records=base._completed_records(phase0,o,cache,**opts)
-        original,_=base.champion_forecast(past,**opts)
-        control=matrix.persistent.candidate_forecasts(past,original,records)[0]["group_unscaled25"]
-        pred,meta=forecasts(y[:,:o],ids,control)
+        tick = time.monotonic()
+        for prior in (*base.completed_oof_origins(o),o):
+            if prior not in champion_cache:
+                champion_cache[prior],_ = base.champion_forecast(
+                    phase0.iloc[:,:len(KEYS)+prior].copy(),**opts)
+                champion_calls += 1
+        records=completed_bias_records(y,o,champion_cache)
+        control=matrix.persistent.candidate_forecasts(past,champion_cache[o],records)[0]["group_unscaled25"]
+        champion_seconds = time.monotonic()-tick
+        pred,meta=forecasts(y[:,:o],ids,control,feature_cache=feature_cache)
+        meta["champion_seconds"] = champion_seconds
+        meta["cached_training_origins"] = len(feature_cache)
         truth=y[:,o:o+HORIZON]
         denom=float(truth.sum())
         m=eligible(y[:,:o])
@@ -154,7 +185,8 @@ def benchmark(phase0):
     return dict(series=len(y),horizon=HORIZON,training_scores=train,holdout_scores=hold,
                 fold_scores=folds,diagnostics=details,train_fold_wins=wins,training_winner=winner,
                 accepted=bool(accepted),selected=winner if accepted else "incumbent",
-                runtime_seconds=time.monotonic()-start,public_phases_used=False,
+                runtime_seconds=time.monotonic()-start,champion_forecast_calls=champion_calls,
+                cached_feature_blocks=len(feature_cache),public_phases_used=False,
                 reused_phase0_holdout_exploratory=True)
 
 if __name__=="__main__":
