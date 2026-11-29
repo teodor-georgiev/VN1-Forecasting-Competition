@@ -21,6 +21,8 @@ def benchmark(data,root,*,cluster,ml_root):
     manifest=json.loads((ml_root/"manifest.json").read_text())
     producer=producer_identity()
     if manifest["producer"]!=producer: raise ValueError("Producer environment or source mismatch")
+    if manifest["origins"]!=list((*base.TRAIN_EVAL_ORIGINS,base.HOLDOUT_ORIGIN)):
+        raise ValueError("Incomplete origin manifest")
     cache=ForecastCache(ml_root,producer,build=False)
     old_history=[];ml_history=[];joint_history=[]
     scores={};details={};total={k:np.zeros(2) for k in policies};wins=dict.fromkeys(policies,0)
@@ -28,6 +30,10 @@ def benchmark(data,root,*,cluster,ml_root):
     for o in (*base.TRAIN_EVAL_ORIGINS,base.HOLDOUT_ORIGIN):
         past=y[:,:o]
         experts=cache.get(data,o)
+        if cache.receipts[str(o)]!=manifest["cache"]["folds"][str(o)]:
+            raise ValueError("Forecast artifact manifest mismatch")
+        expected={"incumbent"}|{"high_"+k for k in high.POLICIES if k!="incumbent"}|{"int_"+k for k in intermittent.POLICIES if k!="incumbent"}
+        if set(experts)!=expected: raise ValueError("Incomplete expert catalogue")
         c=experts["incumbent"]
         regime=matrix._regimes(past)
         fixed=adaptive.combine(regime,experts,"high_ensemble25","int_weekly_quantile25")
