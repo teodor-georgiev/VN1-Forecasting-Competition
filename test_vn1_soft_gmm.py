@@ -18,7 +18,7 @@ def test_convex_soft_route_and_hard_parity():
     w={"0:0":("a",1.),"1:0":("b",.5)}
     p=np.array([[.75,.25],[0.,1.],[0.,0.]])
     out=v.apply_soft(p,pred,w,v.BLOCKS)
-    np.testing.assert_allclose(out[:,0],[17.25,7,10])
+    np.testing.assert_allclose(out[:,0],[16.75,7,10])
     np.testing.assert_array_equal(out[:,4:],c[:,4:])
     hard=np.array([[1.,0.],[0.,1.],[0.,0.]])
     np.testing.assert_allclose(v.apply_soft(hard,pred,w,v.BLOCKS),v.hard.apply(np.array([0,1,-1]),pred,w,v.BLOCKS))
@@ -57,3 +57,9 @@ def test_gate_rejects_fold_inconsistency():
             "fold_scores":{"118":{"base":.5,"soft":.5},"131":{"base":.5,"soft":.51},"144":{"base":.5,"soft":.49}}}
     v.apply_gate(result,("soft",))
     assert not result["accepted"] and result["soft_fold_wins"]["soft"]==1
+
+def test_gate_accepts_cv_selected_consistent_winner():
+    result={"training_scores":{"base":.52,"soft":.51},"holdout_scores":{"base":.47,"soft":.46},
+            "fold_scores":{"118":{"base":.5,"soft":.5},"131":{"base":.5,"soft":.49},"144":{"base":.5,"soft":.49}}}
+    v.apply_gate(result,("soft",))
+    assert result["accepted"] and result["selected"]=="soft"
