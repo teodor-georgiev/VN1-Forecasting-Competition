@@ -1,0 +1,32 @@
+name: VN1 Weekly Intermittent Specialist
+on:
+  pull_request:
+    paths:
+      - vn1_weekly_intermittent.py
+      - test_vn1_weekly_intermittent.py
+      - .github/workflows/vn1-weekly-intermittent.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-vn1-specialists.txt
+      - run: python -m pip install -r requirements-vn1-specialists.txt
+      - run: python -m pytest -q test_vn1_weekly_intermittent.py test_vn1_residual_regime_matrix.py
+      - run: python -u vn1_weekly_intermittent.py --output results/vn1-weekly-intermittent.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vn1-weekly-intermittent
+          path: results/vn1-weekly-intermittent.json
+          if-no-files-found: error
+          retention-days: 14
