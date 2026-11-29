@@ -4,7 +4,7 @@ on:
     paths:
       - vn1_cluster_adaptive.py
       - test_vn1_cluster_adaptive.py
-      - vn1_joint_foundation_ensemble.py
+      - vn1_cluster_benchmark.py
       - .github/workflows/vn1-cluster-adaptive.yml
 permissions:
   contents: read
