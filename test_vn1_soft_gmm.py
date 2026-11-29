@@ -54,12 +54,17 @@ def test_no_history_fallback():
 
 def test_gate_rejects_fold_inconsistency():
     result={"training_scores":{"base":.52,"soft":.51},"holdout_scores":{"base":.47,"soft":.46},
-            "fold_scores":{"118":{"base":.5,"soft":.5},"131":{"base":.5,"soft":.51},"144":{"base":.5,"soft":.49}}}
+            "fold_scores":{"118":{"base":.5,"soft":.5},"131":{"base":.5,"soft":.51},"144":{"base":.5,"soft":.49},"157":{"base":.47,"soft":.46}}}
     v.apply_gate(result,("soft",))
     assert not result["accepted"] and result["soft_fold_wins"]["soft"]==1
 
 def test_gate_accepts_cv_selected_consistent_winner():
     result={"training_scores":{"base":.52,"soft":.51},"holdout_scores":{"base":.47,"soft":.46},
-            "fold_scores":{"118":{"base":.5,"soft":.5},"131":{"base":.5,"soft":.49},"144":{"base":.5,"soft":.49}}}
+            "fold_scores":{"118":{"base":.5,"soft":.5},"131":{"base":.5,"soft":.49},"144":{"base":.5,"soft":.49},"157":{"base":.47,"soft":.46}}}
     v.apply_gate(result,("soft",))
     assert result["accepted"] and result["selected"]=="soft"
+
+def test_gate_rejects_missing_holdout_manifest():
+    result={"training_scores":{"base":.52,"soft":.51},"holdout_scores":{"base":.47,"soft":.46},
+            "fold_scores":{"118":{"base":.5,"soft":.5},"131":{"base":.5,"soft":.49},"144":{"base":.5,"soft":.49}}}
+    with pytest.raises(ValueError,match="manifest"): v.apply_gate(result,("soft",))
