@@ -146,7 +146,11 @@ def apply_gate(result,challengers=SOFT+TRANSFER):
     best=min(challengers,key=train.__getitem__)
     cv_control=min(controls,key=train.__getitem__)
     hold_control=min(controls,key=hold.__getitem__)
-    cv_folds=[v for k,v in folds.items() if k!=str(max(map(int,folds)))]
+    cv_origins=tuple(str(o) for o in hard.joint.adaptive.base.TRAIN_EVAL_ORIGINS)
+    holdout_origin=str(hard.joint.adaptive.base.HOLDOUT_ORIGIN)
+    if set(folds)!=set(cv_origins+(holdout_origin,)):
+        raise ValueError("Incomplete CV/holdout fold manifest")
+    cv_folds=[folds[o] for o in cv_origins]
     wins={k:sum(f[k]<min(f[c] for c in controls) for f in cv_folds) for k in challengers}
     accepted=(train[best]<=train[cv_control]-.001 and hold[best]<=hold[hold_control]-.001 and wins[best]>=2)
     result.update(training_winner=best,accepted=bool(accepted),selected=best if accepted else "retain_control",
