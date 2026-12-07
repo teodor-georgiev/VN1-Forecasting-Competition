@@ -34,7 +34,9 @@ def bank(past,ids):
     Y=np.vstack([past[:,e:e+H] for e in origins]).astype(float)
     return A,Y,features(past,ids),origins
 
-def vector(A,Y,B,rounds=R):
+def vector(A,Y,B,rounds=R,*,fast_leaf=False):
+    if fast_leaf:
+        from vn1_fast_leaf import leaf_indices
     base=Y.mean(0)
     F=np.broadcast_to(base,Y.shape).copy()
     G=np.broadcast_to(base,(len(B),Y.shape[1])).copy()
@@ -44,15 +46,19 @@ def vector(A,Y,B,rounds=R):
         E=Y-F
         _,q=np.linalg.eigh(E.T@E)
         ds.set_label((E@q[:,-1]).astype("float32"))
-        tree=lgb.train(dict(PARAMS,learning_rate=1.,boost_from_average=False),ds,1)
-        a=tree.predict(A,pred_leaf=True,num_threads=1).reshape(-1).astype(int)
-        b=tree.predict(B,pred_leaf=True,num_threads=1).reshape(-1).astype(int)
+        tree=lgb.train(dict(PARAMS,learning_rate=1.,boost_from_average=False),ds,1,keep_training_booster=fast_leaf)
+        text=tree.model_to_string()
+        if fast_leaf:
+            a=leaf_indices(text,A,tree);b=leaf_indices(text,B,tree)
+        else:
+            a=tree.predict(A,pred_leaf=True,num_threads=1).reshape(-1).astype(int)
+            b=tree.predict(B,pred_leaf=True,num_threads=1).reshape(-1).astype(int)
         n=int(a.max())+1
         counts=np.bincount(a,minlength=n)
         v=np.column_stack([np.bincount(a,weights=E[:,j],minlength=n) for j in range(Y.shape[1])])
         v*=LR/np.maximum(counts[:,None],1)
         F+=v[a];G+=v[b]
-        trees.append(tree.model_to_string());values.append(v.tolist())
+        trees.append(text);values.append(v.tolist())
     model=dict(base=base.tolist(),trees=trees,values=values)
     np.testing.assert_array_equal(reload_vector(model,B),G)
     return G,model
@@ -64,7 +70,7 @@ def reload_vector(model,B):
         p+=np.asarray(v)[leaf]
     return p
 
-def fit_experts(past,ids,rounds=R):
+def fit_experts(past,ids,rounds=R,*,fast_leaf=False):
     tick=time.monotonic()
     A,Y,B,origins=bank(past,ids)
     bank_seconds=time.monotonic()-tick
@@ -80,7 +86,7 @@ def fit_experts(past,ids,rounds=R):
     tick=time.monotonic()
     parts=[];models=[]
     for j in (0,7):
-        p,m=vector(A,Y[:,j:j+7],B,rounds)
+        p,m=vector(A,Y[:,j:j+7],B,rounds,fast_leaf=fast_leaf)
         parts.append(p);models.append(m)
     result=dict(direct=np.maximum(np.column_stack(direct),0),ts=np.maximum(np.column_stack(parts),0))
     if not all(np.isfinite(p).all() and p.shape==(len(past),H) for p in result.values()):
@@ -106,7 +112,8 @@ def anchored(c,p,active):
 
 class ExpertLane:
     """Keep every original route; compare matched direct/vector additions."""
-    def __init__(self,ids,output):
+    def __init__(self,ids,output,*,fast_leaf=False):
+        self.fast_leaf=fast_leaf
         from vn1_soft_gmm_fast import FastLane
         self.control=FastLane()
         self.candidates=self.control.candidates+("direct25","direct_gmm16")+CHALLENGERS
@@ -123,7 +130,7 @@ class ExpertLane:
         out=self.control.predict(past,experts,origin)
         current=hard.features(past)
         active=current[1]
-        forecast,models,receipt=fit_experts(past,self.ids)
+        forecast,models,receipt=fit_experts(past,self.ids,fast_leaf=self.fast_leaf)
         # Exact same memberships and options for both new lanes.
         labels=None;earlier=None
         if self.history["ts"]:
@@ -168,6 +175,7 @@ def main():
     p.add_argument("--ml-cache",type=Path,required=True)
     p.add_argument("--cache-dir",type=Path,required=True)
     p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--fast-leaf",action="store_true")
     args=p.parse_args()
     from vn1_from_scratch import read_sales,KEYS
     from vn1_cached_ensemble_replay import benchmark
@@ -175,7 +183,7 @@ def main():
     if args.output.exists():raise FileExistsError(args.output)
     data=read_sales(Path("Phase 0 - Sales.csv"))
     if len(data)!=15053 or data[KEYS].duplicated().any():raise ValueError("Full catalogue required")
-    lane=ExpertLane(data[KEYS],args.output)
+    lane=ExpertLane(data[KEYS],args.output,fast_leaf=args.fast_leaf)
     result=apply_gate(benchmark(data,args.cache_dir,cluster=lane,ml_root=args.ml_cache),challengers=CHALLENGERS)
     result["ts_diagnostics"]=lane.diagnostics
     result["new_expert_fits"]=len(lane.diagnostics)*15
