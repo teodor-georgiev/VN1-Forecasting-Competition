@@ -1,0 +1,7 @@
+{
+  "run": "vn1-category-screen-v1",
+  "scope": "500 deterministic seed42 series from 15053, original Phase0 origins 118/144, inner 105/131; fixed 40-round screening of existing numeric IDs vs native categories, historical hierarchy, combined, combined with pair categoricals; score pooled VN1 WAPE+abs(bias); no official phase targets",
+  "graph": "project data once through historical origin144+13, precompute static key group inverse codes and aggregate weekly sums/nonzero counts across full catalogue, one feature bank per origin, derive subset matrices only when needed. Context features use leave-one-series-out rolling means4/13/52, recent/previous trend, activity, relative demand. Preserve original numeric feature control; dense codes for native categoricals. 2 folds x 2 architectures x 5 inner trials; outer baseline and inner selected candidate only; 40 boosting rounds fixed for matched feature ablation; follow longer adaptive confirmation separately. Reuse native Dataset in vector updates; categorical trees use native leaf prediction, numerical-only compiled traversal not assumed safe for category bitsets. One CPU thread bounded pilot, no duplicate full-size speed run; save models and predictions on desktop. Known static catalogue identifiers only; no future target data used for features.",
+  "gate": "choose only on inner exact scorer if >=0.001 relative improvement, else numeric baseline; outer pooled and per-fold results descriptive only; no promotion",
+  "status": "planned"
+}
