@@ -1,0 +1,6 @@
+{
+  "run": "vn1-ordered-encoding-v1",
+  "scope": "same historical 500-series seed42, origins118/144, inner105/131 as completed category ablation. Full 15053 catalogue as known historical context, no official phase targets.",
+  "design": "Use CatBoost-inspired chronological smoothed target encodings and binary activity WoE from completed 13-week forecast windows, split horizons 1-7 and 8-13. Prefix sufficient statistics per category/client/warehouse/product and pair keys over stride3 prior origins; include only t+13<=current origin; global priors from same matured windows, 20 pseudo-observations, no random permutation or full-period target means. Cold history neutral fallback. Compare numeric, ordered TE, WOE, combined TE+WOE, combined + native categories. Existing verified numeric control inner scores and outer predictions reused only if source/key/bank lineage matches; retain baseline; select from inner scores with .1% relative minimum gain. Same fixed40 models as earlier screen, one thread, two folds and 2 architectures; separate model artifacts. No claim this exactly reproduces CatBoost library CTRs. Future-label perturbation, manual reference stats, and native model reload checks. No independent holdout promotion.",
+  "status": "planned"
+}
