@@ -1,0 +1,71 @@
+name: VN1 LightGBM-TS original ensemble
+on:
+  pull_request:
+    paths:
+      - vn1_lightgbm_ts.py
+      - test_vn1_lightgbm_ts.py
+      - .github/workflows/vn1-lightgbm-ts.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: vn1-ml-forecast-cache
+          path: ml-cache
+          run-id: 46220524471
+          github-token: ${{ github.token }}
+      - name: Recover immutable producer environment
+        id: producer
+        run: |
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          p=json.loads(Path("ml-cache/manifest.json").read_text())["producer"]
+          assert re.fullmatch(r"3\.11\.\d+",p["python"])
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f: f.write("python="+p["python"]+"\n")
+          for n,v in p["dependencies"]:
+              assert re.fullmatch(r"[a-zA-Z0-9_.-]+",n) and re.fullmatch(r"[a-zA-Z0-9_.+!-]+",v)
+          Path("producer-lock.txt").write_text("\n".join(n+"=="+v for n,v in p["dependencies"])+"\n")
+          PY
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ steps.producer.outputs.python }}
+      - name: Install exact producer dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r producer-lock.txt
+      - name: Unit contracts
+        run: .venv/bin/python -m pytest -q test_vn1_lightgbm_ts.py test_vn1_ml_forecast_cache.py test_vn1_soft_gmm_fast.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: foundation-cache-chronos2-small
+          path: foundation-cache/chronos2-small
+          run-id: 46217786812
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: foundation-cache-timesfm2.5
+          path: foundation-cache/timesfm2.5
+          run-id: 46217786812
+          github-token: ${{ github.token }}
+      - name: Replay matched original ensemble with new expert
+        run: .venv/bin/python -u vn1_lightgbm_ts.py --ml-cache ml-cache --cache-dir foundation-cache --output results/vn1-ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vn1-lightgbm-ts-evidence
+          path: results/vn1-ts/
+          if-no-files-found: error
+          retention-days: 30
