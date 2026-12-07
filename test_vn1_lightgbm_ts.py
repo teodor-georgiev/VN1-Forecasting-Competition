@@ -37,3 +37,13 @@ def test_anchor_preserves_volume_and_dormant():
     np.testing.assert_allclose(q.sum(0),c.sum(0),rtol=1e-12)
     np.testing.assert_array_equal(q[:,3],c[:,3])
     with pytest.raises(ValueError):anchored(c,-p,active)
+
+
+def test_compiled_leaf_exact_forecast_parity():
+    y,ids=fixture()
+    a,ma,_=fit_experts(y,ids,rounds=5)
+    b,mb,_=fit_experts(y,ids,rounds=5,fast_leaf=True)
+    for key in ("direct","ts"):
+        np.testing.assert_array_equal(a[key],b[key])
+    for x,z in zip(ma["ts"],mb["ts"]):
+        np.testing.assert_array_equal(x["values"],z["values"])
